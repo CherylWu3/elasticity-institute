@@ -72,19 +72,57 @@
     fit();
   }
 
-  // Phones: swap the scorecard for one ask's evidence, and back.
-  function open(n, linked) {
-    if (!root.classList.contains('sc-open')) tableScroll = window.pageYOffset;
-    select(n, { hash: false });
-    root.classList.add('sc-open');
-    window.scrollTo(0, 0);
-    if (!linked) back.focus({ preventScroll: true });
+  // Phones: slide from one view to the other. Both move together by the width of the screen: to an ask,
+  // the evidence comes in from the right; on the way back, the scorecard comes in from the left.
+  var left = document.querySelector('.sc-left');
+  var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var settle = null;   // ends the slide under way, if any
+  function slide(from, to, side, change) {
+    if (settle) settle();
+    if (calm.matches || !from.animate) { change(); return; }
+    var r = from.getBoundingClientRect(), w = side * window.innerWidth;
+    change();
+    // The view that leaves is held where it was on the screen while it slides out
+    from.style.cssText = 'display:block;position:fixed;margin:0;pointer-events:none;top:' + r.top + 'px;left:' + r.left + 'px;width:' + r.width + 'px';
+    if (from === pane && r.top < 0) back.style.transform = 'translateY(' + -r.top + 'px)';   // keep Back at the top
+    root.classList.add('sc-moving');
+    var how = { duration: 300, easing: 'cubic-bezier(.3, .7, .2, 1)', fill: 'both' };
+    var out = from.animate([{ transform: 'none' }, { transform: 'translateX(' + -w + 'px)' }], how);
+    var into = to.animate([{ transform: 'translateX(' + w + 'px)' }, { transform: 'none' }], how);
+    settle = function () {
+      settle = null;
+      into.onfinish = null;
+      out.cancel();
+      into.cancel();
+      from.style.cssText = '';
+      back.style.transform = '';
+      root.classList.remove('sc-moving');
+    };
+    into.onfinish = settle;
   }
-  function close() {
+
+  // Phones: swap the scorecard for one ask's evidence, and back. No slide if the page opened there
+  // (linked) or the browser has animated the change itself (still).
+  function open(n, linked, still) {
+    var was = root.classList.contains('sc-open');
+    function change() {
+      if (!was) tableScroll = window.pageYOffset;
+      select(n, { hash: false });
+      root.classList.add('sc-open');
+      window.scrollTo(0, 0);
+      if (!linked) back.focus({ preventScroll: true });
+    }
+    if (was || linked || still) change(); else slide(left, pane, 1, change);
+  }
+  function close(still) {
     if (!root.classList.contains('sc-open')) return;
-    root.classList.remove('sc-open');
-    window.scrollTo(0, tableScroll);
-    document.getElementById('row-' + current).querySelector('.sc-ask-link').focus({ preventScroll: true });
+    function change() {
+      root.classList.remove('sc-open');
+      window.scrollTo(0, tableScroll);
+      history.scrollRestoration = 'auto';
+      document.getElementById('row-' + current).querySelector('.sc-ask-link').focus({ preventScroll: true });
+    }
+    if (still) change(); else slide(pane, left, -1, change);
   }
   back.addEventListener('click', function () {
     if (history.state && history.state.fromTable) history.back();   // the handler below closes it
@@ -95,7 +133,11 @@
     r.addEventListener('click', function (e) {
       e.preventDefault();
       var n = r.getAttribute('data-ask');
-      if (phone.matches) { history.pushState({ fromTable: true }, '', '#ask-' + n); open(n); }
+      if (phone.matches) {
+        history.scrollRestoration = 'manual';   // open and close set the scroll, so the slide starts in place
+        history.pushState({ fromTable: true }, '', '#ask-' + n);
+        open(n);
+      }
       else select(n, { reveal: true });
     });
     var link = r.querySelector('.sc-ask-link');
@@ -109,9 +151,9 @@
   });
 
   // The address changed: the back or forward button, or an edited link
-  window.addEventListener('popstate', function () {
-    var n = askFrom(location.hash);
-    if (phone.matches) { if (n) open(n); else close(); }
+  window.addEventListener('popstate', function (e) {
+    var n = askFrom(location.hash), still = !!e.hasUAVisualTransition;   // e.g. a swipe back, already animated
+    if (phone.matches) { if (n) open(n, false, still); else close(still); }
     else if (n) select(n, { hash: false, reveal: true });
   });
 

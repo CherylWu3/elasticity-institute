@@ -207,6 +207,8 @@ b, strong { font-weight: 600; }
   .sc-row.is-current .sc-ask { box-shadow: none; }
   .sc-explorer .sc-row:active th, .sc-explorer .sc-row:active td { background: var(--sel); }
 }
+/* While the two views slide past each other (site.js), nothing scrolls sideways */
+.sc-moving .sc-page { overflow-x: clip; }
 
 /* Print: every ask's evidence, one after another */
 @media print {
